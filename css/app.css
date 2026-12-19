@@ -188,6 +188,10 @@ body.locked #bar, body.locked main, body.locked #tabs { display: none; }
 /* 公表されていない値を計算に入れるかの切り替え（判別の画面の確からしさの下） */
 .unof { margin-top: 10px; }
 .unof .seg { margin-bottom: 0; }
+/* トロフィー欄などの店長カスタムあり/なしの切り替え */
+.custom-box { margin: 8px 0 10px; }
+.custom-box .seg { margin-bottom: 6px; }
+.custom-box .seg button { padding: 7px 4px; font-size: 12px; }
 
 /* ---------------------------------------------------------------- 数字の欄（押すとテンキー） */
 .fields2, .fields3 { display: grid; gap: 8px; }

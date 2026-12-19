@@ -107,6 +107,7 @@ function barsHtml(snap, r) {
     ${order.map(i => `<div class="bars-row ${hi >= 0 && i >= hi ? 'is-high' : ''}"><span class="bars-label">設定${esc(snap.settings[i])}</span>${cell(snap.mine, i)}${both ? cell(snap.all, i) : ''}</div>`).join('')}
     </div>
     ${r.unofficialOff ? '<p class="note">未公表の値（判別ツールの目安・実戦値など）は入れずに計算しています（判別の画面の切り替え）</p>' : ''}
+    ${r.trophyCustom ? `<p class="note">店長カスタム: ${r.trophyCustom === 'on' ? 'あり' : 'なし'}（判別の画面の切り替え）</p>` : ''}
   </section>`;
 }
 

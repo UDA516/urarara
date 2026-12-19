@@ -398,11 +398,12 @@ function ratioCell(m, c) {
   return ratioOf(colValues(m, c));
 }
 
-/** 設定ごとの 1/N の N の並び（v）の倍率。どちらかの設定で出ないもの（null）は「—」 */
-function ratioOf(v) {
+/** 設定ごとの値の並び（v）の倍率。isPct が真なら％表記（大きいほど出やすい＝hi/lo）、偽なら 1/N の分母（小さいほど出やすい＝lo/hi）。
+ *  どちらかの設定で出ないもの（0 や null）は「—」 */
+function ratioOf(v, isPct = false) {
   const lo = v?.[0], hi = v?.[v.length - 1];
   if (!(lo > 0 && hi > 0)) return { text: '—', cls: '' };
-  const r = Number((lo / hi).toFixed(2));   // 1/N の N の比 ＝ 出やすさの比。画面に出す桁で比べる
+  const r = Number((isPct ? hi / lo : lo / hi).toFixed(2));   // 画面に出す桁で比べる
   const k = r >= 1 ? r : 1 / r;
   return { text: `×${r.toFixed(2)}`, cls: k >= RATIO_HI ? 'r-hi' : k >= RATIO_MID ? 'r-mid' : '' };
 }
@@ -438,22 +439,34 @@ function ratioRow(m, cells) {
 }
 
 /**
- * 表示だけの内訳（機種ファイルの [[breakdown]]）のカード。判別の計算に半分ずつ混ぜた値の、混ぜる前の解析の値を
- * 項目ごとに見せるだけで、数える欄・塗り・確からしさ・機械割には使わない（2026-10-20 ユーザーの指示
- * 「スペック表では正確な値をそれぞれ出しておいてください」）。数字は表の中でいちばん多い小数の桁にそろえる。
- * 見出し・説明の \n は改行。列が少ないので A タイプの表と同じく幅を詰める（スマホで横に送らずに収まる）
+ * 表示だけの参考設定差・内訳の表（機種ファイルの [[breakdown]]）。判別の計算・塗り・機械割には使わず、
+ * 機種の詳細のスペック表（カード）と、判別の画面・記録の詳細の設定差の表（fold: true で折りたたみ）に出す。
+ * values（1/N の N）は表の中でいちばん多い小数の桁にそろえ、pct（%）は % 付きで出す（100 は 100%、0 は —）。
+ * 見出し・説明の \n は改行。列が少ないので A タイプの表と同じく幅を詰める
  */
-export function breakdownHtml(m) {
+export function breakdownHtml(m, { fold = false } = {}) {
   const br = s => esc(s).replace(/\n/g, '<br>');
   return (m.breakdown || []).map(b => {
-    const digits = Math.max(0, ...b.cols.flatMap(c => c.values.map(v => (String(v).split('.')[1] || '').length)));
+    const nCols = b.cols.filter(c => !c.pct);
+    const nDigits = Math.max(0, ...nCols.flatMap(c => c.values.map(v => (String(v).split('.')[1] || '').length)));
+    const fmt = (c, v) => {
+      if (!c.pct) return v.toFixed(nDigits);
+      if (v === 0) return '—';
+      if (v === 100) return '100%';
+      const d = Math.max(1, ...c.values.filter(x => x > 0 && x < 100).map(x => (String(x).split('.')[1] || '').length));
+      return `${v.toFixed(Math.min(d, 2))}%`;
+    };
     const head = `<tr><th>設定</th>${b.cols.map(c => `<th>${br(c.label)}</th>`).join('')}</tr>`;
     const body = m.settings.map((s, i) => `<tr><td>${esc(s)}</td>${b.cols.map(c =>
-      `<td>${c.values[i].toFixed(digits)}</td>`).join('')}</tr>`).join('');
-    const ratio = ratioRow(m, b.cols.map(c => ratioOf(c.values)));
-    return `<section class="card"><div class="card-title">${esc(b.title)}</div>`
-      + `<div class="spec-wrap"><table class="spec fit"><thead>${head}</thead><tbody>${body}${ratio}</tbody></table></div>`
-      + `${b.note ? `<p class="note">${br(b.note)}</p>` : ''}</section>`;
+      `<td>${esc(fmt(c, c.values[i]))}</td>`).join('')}</tr>`).join('');
+    const ratio = ratioRow(m, b.cols.map(c => ratioOf(c.values, !!c.pct)));
+    const tbl = `<div class="spec-wrap"><table class="spec fit"><thead>${head}</thead><tbody>${body}${ratio}</tbody></table></div>`
+      + `${b.note ? `<p class="note">${br(b.note)}</p>` : ''}`;
+    if (fold) {
+      return `<details class="fold" data-fold="${esc(`spec:bd:${b.title}`)}"><summary class="fold-title">${esc(b.title)}<span class="badge">参考</span></summary>${tbl}</details>`;
+    }
+    const badge = isA(m) ? '<span class="badge">計算外・参考</span>' : '';
+    return `<section class="card"><div class="card-title">${esc(b.title)}${badge}</div>${tbl}</section>`;
   }).join('');
 }
 

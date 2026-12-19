@@ -82,9 +82,12 @@ export function specCardHtml(m, tail = '') {
   const markNote = J.usesPrev(m)
     ? `${esc(withPrevText)}は前任者と自分を合わせた値、ほかの列は自分の値（${esc(L.myG)}と自分の回数${at}）で`
     : `自分の値（${esc(L.myG)}と自分の回数${at}）で`;
-  return card('spec:all', '設定差の表', `${J.specTableHtml(m)}${J.ratioNote(m)}
+  const grouped = J.specGroups(m).some(g => g.title);
+  // 計算に入れない参考設定差（機種ファイルの [[breakdown]]）は、組に分かれた機種（Aタイプ・AT機）の設定差の表にも折りたたんで並べる
+  const refTables = grouped ? J.breakdownHtml(m, { fold: true }) : '';
+  return card('spec:all', '設定差の表', `${J.specTableHtml(m)}${refTables}${J.ratioNote(m)}
       <p class="note"><span class="mk mk-near">塗り</span>近い設定。${markNote}</p>`,
-    J.specGroups(m).some(g => g.title), tail);
+    grouped, tail);
 }
 
 /** 要素ごとの表の値と、設定差の表の塗りを入れる。meas は J.measures、ws はシナリオ判別の重み（設定の確からしさ・自分） */
@@ -729,11 +732,18 @@ function renderSession(root, s, ctx) {
     const list = [...new Set(sec.items.map(it => it.sec))].map(t => m.groupNotes?.[t]).filter(Boolean);
     return list.length ? `<details class="img-fold group-note"><summary>説明</summary>${list.map(t => `<p class="note">${esc(t)}</p>`).join('')}</details>` : '';
   };
+  // 店長カスタムの切り替え（機種ファイルの [[count]] の custom）。確定のカウント自体は変えず、カスタム有無のメモと注意を出し分ける
+  const customOf = sec => [...new Set(sec.items.map(it => it.sec))].map(t => m.groupCustoms?.[t]).find(Boolean) || '';
+  const customBoxHtml = txt => (txt ? `<div class="custom-box">
+      <div class="seg three"><button type="button" data-custom="">カスタム不明</button><button type="button" data-custom="on">カスタムあり</button><button type="button" data-custom="off">カスタムなし</button></div>
+      <p class="note" data-custom-note="${esc(txt)}"></p>
+    </div>` : '');
   const sectionHtml = (sec, k) => {
     const per = sec.items.find(it => PER[it.per])?.per;
     const unof = sec.items.some(it => it.unofficial);
+    const customTxt = customOf(sec);
     const winsOf = sec.items.filter(it => it.group === 'games' && it.wins);
-    const body = groupNoteHtml(sec) + imagesHtml(sec) + sec.items.map(counter).join('') + winsOf.map(winRows).join('') + jumps('cnt')
+    const body = groupNoteHtml(sec) + customBoxHtml(customTxt) + imagesHtml(sec) + sec.items.map(counter).join('') + winsOf.map(winRows).join('') + jumps('cnt')
       + (unof ? '<p class="note excl" data-unof-off hidden>未公表の値を「入れない」にしているので、この組は計算に入れていません</p>' : '')
       + (per ? `<p class="note">右の％は、自分の ${PER[per]} の回数に対する割合です</p>` : '')
       + (shares.has(sec.items[0].sec) ? `<p class="note">右の％は、この組で数えた回数の合計（今 <b data-share-sum="${k}"></b>回）に対する割合です</p>` : '')
@@ -748,7 +758,8 @@ function renderSession(root, s, ctx) {
       + sec.items.filter(it => it.group === 'hint').map(hintNote).join('')
       + sec.items.filter(it => it.group === 'sum').map(splitNote).join('');
     const sum = sec.items.some(it => it.group === 'bonus') ? `<span class="fold-sum" data-fold-sum="${k}"></span>` : '';
-    return fold(`cnt:${sec.title}`, `<summary class="group-title">${esc(sec.title)}${unof ? '<span class="badge">未公表</span>' : ''}${sum}</summary>`, body);
+    const cBadge = customTxt ? '<span class="badge" data-custom-badge hidden></span>' : '';
+    return fold(`cnt:${sec.title}`, `<summary class="group-title">${esc(sec.title)}${unof ? '<span class="badge">未公表</span>' : ''}${cBadge}${sum}</summary>`, body);
   };
   // 公表されていない値（機種ファイルの組の unofficial）を計算に入れるかの切り替え。入れたときと入れないときを見比べるため、
   // 下にもう一方の場合のいちばん確からしい設定を出す（2026-10-15 ユーザーの指示）。状態は判別の記録（s.unofficialOff）に残す
@@ -875,6 +886,26 @@ function renderSession(root, s, ctx) {
       const parts = [mineOn && topText(J.posterior(m, alt, false), '自分'), allOn && topText(J.posterior(m, alt, true), '前任者込み')].filter(Boolean);   // allOn は AT機では false
       setText('[data-unof-alt]', parts.length ? `${off ? '入れた' : '入れない'}場合: ${parts.join('・')}` : '');
     }
+
+    // 店長カスタムあり/なしの切り替えと注意文の出し分け
+    const tc = s.trophyCustom || '';
+    root.querySelectorAll('[data-custom]').forEach(b => {
+      const on = b.dataset.custom === tc;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    root.querySelectorAll('[data-custom-badge]').forEach(el => {
+      el.hidden = !tc;
+      el.textContent = tc === 'on' ? 'カスタムあり' : tc === 'off' ? 'カスタムなし' : '';
+    });
+    root.querySelectorAll('[data-custom-note]').forEach(p => {
+      const base = p.dataset.customNote || '';
+      p.textContent = tc === 'on'
+        ? `店長カスタム「あり」で記録中。${base}。設定と矛盾する色は出ないため「〜以上」は確定ですが、特定区間で上位色が出やすくなります（出現率は計算に入れません）`
+        : tc === 'off'
+          ? `店長カスタム「なし」で記録中。通常抽選のみで出現します（確定のカウントとしてのみ使用）`
+          : `店長カスタム: ${base}。カスタムの有無に関わらず、設定と矛盾する色は出ないため出た色の「〜以上」はそのまま確定として使えます`;
+    });
 
     // 一度やめて戻った（間に別の人が打った）なら、前任者の欄は自分以外が打った分の合計
     const rj = rejoinLines(m, s);
@@ -1028,6 +1059,13 @@ function renderSession(root, s, ctx) {
       if (!!s.unofficialOff === off) return;
       if (off) s.unofficialOff = true;
       else delete s.unofficialOff;
+      save();
+      update();
+    } else if ((b = t.closest('[data-custom]'))) {
+      const v = b.dataset.custom;
+      if ((s.trophyCustom || '') === v) return;
+      if (v) s.trophyCustom = v;
+      else delete s.trophyCustom;
       save();
       update();
     } else if (t.closest('[data-top]')) {
