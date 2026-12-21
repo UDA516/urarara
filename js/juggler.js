@@ -164,9 +164,12 @@ function normalize(lls) {
   return w.map(x => x / sum);
 }
 
-/** 項目の分母の G数。ふつうは自分の消化G、per のある項目（A タイプ）はその G数の欄、
- *  AT中の欄（of。通常時と AT中で分けて数える小役）は 自分の総G − 自分の通常G */
-export const gamesOf = (it, s) => (it.of ? myAtGames(s) : it.per ? s.counts?.[it.per] || 0 : myGames(s));
+/** 項目の分母の G数。ふつうは自分の消化G、perMul がある項目は自分の BIG・REG × 倍率の固定分母、
+ *  per のある項目（A タイプ）はその G数の欄、AT中の欄（of。通常時と AT中で分けて数える小役）は 自分の総G − 自分の通常G */
+export const gamesOf = (it, s, m) => (it.of ? myAtGames(s)
+  : it.perMul ? (m ? stats(m, s).own[it.per] || 0 : 0) * it.perMul
+  : it.per ? s.counts?.[it.per] || 0
+  : myGames(s));
 
 /** 公表されていない値の項目（機種ファイルの組の unofficial）を、この判別で計算に入れないか。判別の画面の切り替えで
  *  s.unofficialOff が true なら入れない（示唆なら設定を外さない）。入れた場合と入れない場合を見比べるため（2026-10-15） */
@@ -214,7 +217,7 @@ export function posterior(m, s, withPrev) {
     if (out.has(i)) return -Infinity;
     let ll = 0;
     for (const it of items) {
-      const g = gamesOf(it, s);
+      const g = gamesOf(it, s, m);
       if (g > 0) ll += binomLL(s.counts?.[it.id], g, prob(colValues(m, it.id)[i]));
     }
     if (myG > 0) for (const sp of sps) ll += A.splitLL(m, sp, s.counts, myG, i);
@@ -303,12 +306,12 @@ export function measures(m, s) {
     big: den(st.myG, st.own.big), reg: den(st.myG, st.own.reg), combo: den(st.myG, st.own.big + st.own.reg),
     br: ratio(st.own.big, st.own.reg),
   };
-  for (const it of myItems(m)) if (isProb(it) && !(it.id in mine)) mine[it.id] = den(gamesOf(it, s), s.counts?.[it.id]);
+  for (const it of myItems(m)) if (isProb(it) && !(it.id in mine)) mine[it.id] = den(gamesOf(it, s, m), s.counts?.[it.id]);
   // 通常時と AT中で分けて数える小役（at）は、表に合わせた値で出す。数えている（「—」でない）ほうの G数と回数を足す
   // （分母が 0 のほうは足さない。総G を入れていないのに AT中を数えたときなど）
   for (const it of myItems(m).filter(x => x.at)) {
-    const used = [it, myItems(m).find(x => x.id === it.at)].filter(x => x && A.partCount(s.counts, x.id) != null && gamesOf(x, s) > 0);
-    mine[it.id] = den(used.reduce((a, x) => a + gamesOf(x, s), 0), used.reduce((a, x) => a + s.counts[x.id], 0));
+    const used = [it, myItems(m).find(x => x.id === it.at)].filter(x => x && A.partCount(s.counts, x.id) != null && gamesOf(x, s, m) > 0);
+    mine[it.id] = den(used.reduce((a, x) => a + gamesOf(x, s, m), 0), used.reduce((a, x) => a + s.counts[x.id], 0));
   }
   // 後から内訳が分かる組: 合算はいつも、種別は分かっているときだけ、まとめた行は見られる種別が全部分かったときだけ
   for (const sp of splits(m)) {

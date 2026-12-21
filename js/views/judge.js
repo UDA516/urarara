@@ -579,9 +579,21 @@ function renderSession(root, s, ctx) {
   // 1回ごとにどれか1つの組の、足した行・分母の残りの行（derived）も、数える欄ではなく出すだけの行。
   // 小役・合算は、数字が入るまで「—」（数えていない。計算に入れない）。
   // G数の欄でも、ゾーンに届いた回数・レア役の回数のようなもの（counter）は ± で数える（AT機。2026-10-13）。
+  // 小さな G数の欄（step）は ±1（step > 1 なら ±step も）で数えつつ、中央タップでテンキー入力もできる（右の項目は 1/N 表示のまま）。
   // 分けて数え合算も出す組（each。2026-11-02）の合算の行（total）も出すだけの行。区切りの頭の欄と合算の行の上に線を引く（c-lead）
-  const counter = it => (it.group === 'games' && !it.counter
+  const counter = it => (it.group === 'games' && !it.counter && !it.step
     ? `<button type="button" class="field c-games" data-edit-count="${it.id}"><span class="k">${esc(it.short)}</span><b data-count="${it.id}"></b></button>`
+    : it.group === 'games' && it.step > 1
+    ? `<div class="c-stepper" data-counter="${it.id}">
+      <div class="c-name">${esc(it.short ?? it.label)}</div>
+      <div class="c-step-row">
+        <button type="button" class="c-btn c-step minus" data-dec="${it.id}" data-step="${it.step}" aria-label="${esc(it.label)}を${it.step}減らす">−${it.step}</button>
+        <button type="button" class="c-btn minus" data-dec="${it.id}" aria-label="${esc(it.label)}を1減らす">−</button>
+        <button type="button" class="c-val" data-edit-count="${it.id}" data-count="${it.id}"></button>
+        <button type="button" class="c-btn plus" data-inc="${it.id}" aria-label="${esc(it.label)}を1増やす">＋</button>
+        <button type="button" class="c-btn c-step plus" data-inc="${it.id}" data-step="${it.step}" aria-label="${esc(it.label)}を${it.step}増やす">+${it.step}</button>
+      </div>
+    </div>`
     : it.hidden ? ''
     : it.group === 'rest' || it.group === 'derived' || it.group === 'total'
     ? `<div class="counter c-sum${it.group === 'total' && !it.per ? ' c-lead' : ''}">
@@ -625,11 +637,12 @@ function renderSession(root, s, ctx) {
     return `<p class="note">${name}の回数は、ほかの項目と重なるので計算に入れません（${prev ? '前任者の分も。' : ''}近い設定だけ出します）。`
       + `${parts.length > 1 ? `${parts.map(it => `「${esc(it.short)}」`).join('・')}の割合は計算に入れます` : ''}</p>`;
   };
-  // ± で数える分母の欄（counter）。分母を数え始めたら、その組の項目も数えているので、「—」の項目を 0回にする（countFrom）
+  // ± で数える分母の欄（counter・step）。分母を入れ始めたら、その組の項目も数えているので、「—」の項目を 0回にする（countFrom）
   const rolesOf = id => items.filter(it => it.group === 'role' && it.per === id);
   const counterIds = new Set(items.filter(it => it.group === 'games' && it.counter).map(it => it.id));
+  const stepperIds = new Set(items.filter(it => it.group === 'games' && it.step).map(it => it.id));
   const countFrom = id => {
-    if (!counterIds.has(id) || !(s.counts[id] > 0)) return;
+    if ((!counterIds.has(id) && !stepperIds.has(id)) || !(s.counts[id] > 0)) return;
     for (const it of rolesOf(id)) if (!Number.isFinite(s.counts[it.id])) s.counts[it.id] = 0;
   };
   // 示唆・数えるだけの項目しかない組（ボイスなど）は、「—」から数え始める項目が無いので後ろの文を出さない
@@ -637,6 +650,19 @@ function renderSession(root, s, ctx) {
     const roles = rolesOf(it.id);
     return `<p class="note">右の％は「${esc(it.short)}」に対する割合です${roles.length ? `。「${esc(it.short)}」を＋で数えると、`
       + `${roles.map(x => `「${esc(x.short)}」`).join('・')}も 0回から数え始めます（「—」でなくなる）` : ''}</p>`;
+  };
+  // 小さな G数入力（step）の組。分母を増やすとその組の小役も 0回から数え始める（右は 1/N のまま）
+  const stepperNote = it => {
+    const roles = rolesOf(it.id);
+    return roles.length ? `<p class="note">「${esc(it.short)}」を入れると、${roles.map(x => `「${esc(x.short)}」`).join('・')}も 0回から数え始めます（「—」でなくなる）</p>` : '';
+  };
+  // 自分の BIG・REG × 固定倍率で自動計算する分母の注記（入力欄を省いた組）
+  const autoNote = (sec, k) => {
+    const it = sec.items.find(x => x.perMul);
+    if (!it) return '';
+    const lab = it.perLabel ? `（${esc(it.perLabel)}）` : '';
+    const unit = esc(it.perUnit || 'G');
+    return `<p class="note">分母${lab}は自分の ${esc(PER[it.per])}×${it.perMul}（今 <b data-auto-g="${k}">0</b>${unit}）で自動計算します</p>`;
   };
   // 勝利の見込みの組（機種ファイルの wins。2026-10-26）: CZ・バトル中に引いた役 × その役で勝利が決まる割合（win）を足した
   // 「小役で見込む勝利」と、勝利との差の「小役以外の勝利」を出す行。小役以外の勝利の％は、小役で勝てなかった分
@@ -739,16 +765,18 @@ function renderSession(root, s, ctx) {
       <p class="note" data-custom-note="${esc(txt)}"></p>
     </div>` : '');
   const sectionHtml = (sec, k) => {
-    const per = sec.items.find(it => PER[it.per])?.per;
+    const per = sec.items.find(it => PER[it.per] && !it.perMul)?.per;
     const unof = sec.items.some(it => it.unofficial);
     const customTxt = customOf(sec);
     const winsOf = sec.items.filter(it => it.group === 'games' && it.wins);
     const body = groupNoteHtml(sec) + customBoxHtml(customTxt) + imagesHtml(sec) + sec.items.map(counter).join('') + winsOf.map(winRows).join('') + jumps('cnt')
       + (unof ? '<p class="note excl" data-unof-off hidden>未公表の値を「入れない」にしているので、この組は計算に入れていません</p>' : '')
       + (per ? `<p class="note">右の％は、自分の ${PER[per]} の回数に対する割合です</p>` : '')
+      + autoNote(sec, k)
       + (shares.has(sec.items[0].sec) ? `<p class="note">右の％は、この組で数えた回数の合計（今 <b data-share-sum="${k}"></b>回）に対する割合です</p>` : '')
       + refNote(sec)
       + sec.items.filter(it => it.group === 'games' && it.counter && !it.wins && !it.lead).map(countNote).join('')
+      + sec.items.filter(it => it.group === 'games' && it.step).map(stepperNote).join('')
       + eachNote(sec)
       + winsOf.map(winNote).join('')
       + sec.items.filter(it => it.group === 'games' && it.excl).map(exclNote).join('')
@@ -920,7 +948,7 @@ function renderSession(root, s, ctx) {
     // 自分の確率 1/x。分母は自分の消化G（A タイプは項目の G数の欄のこともある）。
     // A タイプの示唆・数えるだけの項目は、per が "big"・"reg" なら自分の BIG・REG に対する割合。合算・まとめた行は measures のもの
     const rateText = (it, k) => {
-      if (PER[it.per]) { const own = meas.st.own[it.per]; return own > 0 ? fmtPct(k / own) : '—'; }
+      if (PER[it.per] && !it.perMul) { const own = meas.st.own[it.per]; return own > 0 ? fmtPct(k / own) : '—'; }
       if (it.group === 'sum' || it.group === 'rest') return fmtDen(meas.mine[it.id]);
       // 1回ごとにどれか1つの組の、出すだけの行は、組の分母の欄に対する %
       if (it.group === 'derived') { const g = s.counts[it.per] || 0; return g > 0 && k != null ? fmtPct(k / g) : '—'; }
@@ -931,16 +959,17 @@ function renderSession(root, s, ctx) {
       // 勝利の見込みの組の役は、その役から見込む勝利（回数 × その役で勝利が決まる割合）
       if (it.win != null) return k != null ? fmtTimes(k * it.win / 100) : '—';
       if (it.group === 'hint' || it.group === 'tally') {
+        if (it.perMul) { const g = J.gamesOf(it, s, m); return g > 0 && k > 0 ? fmtDen(g / k) : '—'; }
         if (shares.has(it.sec)) { const all = shareSum(it.sec); return all > 0 ? fmtPct((k || 0) / all) : '—'; }
         const c = counterOf(it);
         if (c) { const g = s.counts[c.id] || 0; return g > 0 && k != null ? fmtPct(k / g) : '—'; }
-        // テンキーで入れる G数の欄のある組はその G数、per = "games" の組は自分の G数に対する 1/N（設定1 の値と見比べる）
+        // G数の欄のある組はその G数、per = "games" の組は自分の G数に対する 1/N（設定1 の値と見比べる）
         const t = items.find(x => x.sec === it.sec && x.group === 'games');
         const g = t ? s.counts[t.id] || 0 : it.per === 'games' ? myG : 0;
         return (t || it.per === 'games') && g > 0 && k > 0 ? fmtDen(g / k) : '—';
       }
       if (it.group !== 'bonus' && it.group !== 'role' && it.group !== 'unknown') return '—';
-      const g = J.gamesOf(it, s);   // AT中の欄（of）は 自分の総G − 自分の通常G
+      const g = J.gamesOf(it, s, m);   // AT中の欄（of）は 自分の総G − 自分の通常G、perMul は 自分の BIG・REG × 倍率
       // ± で数える分母の欄（到達の回数など）に対する項目は %（0回も 0%）
       if (it.per && counterIds.has(it.per)) return g > 0 && k != null ? fmtPct(k / g) : '—';
       return g > 0 && k > 0 ? fmtDen(g / k) : '—';
@@ -968,6 +997,10 @@ function renderSession(root, s, ctx) {
     sections.forEach((sec, k) => setText(`[data-fold-sum="${k}"]`,
       `計${sec.items.filter(it => it.group === 'bonus' || it.group === 'unknown').reduce((a, it) => a + (s.counts[it.id] || 0), 0)}回`));
     sections.forEach((sec, k) => { if (shares.has(sec.items[0].sec)) setText(`[data-share-sum="${k}"]`, String(shareSum(sec.items[0].sec))); });
+    sections.forEach((sec, k) => {
+      const it = sec.items.find(x => x.perMul);
+      if (it) setText(`[data-auto-g="${k}"]`, fmtInt(J.gamesOf(it, s, m)));
+    });
 
     // シナリオ判別に入れたものの要素の行・上の欄のボタン・枠は、設定の確からしさ（自分）で重み付けしたシナリオの確からしさを出す
     const ws = m.scenario ? pm ?? J.posterior(m, s, false) : null;
@@ -1030,11 +1063,12 @@ function renderSession(root, s, ctx) {
     } else if (m.mode && t.closest('[data-md-open]')) {
       MD.openPanel(m, s, () => { save(); update(); });
     } else if ((b = t.closest('[data-inc]')) || (b = t.closest('[data-dec]'))) {
-      // 「—」から＋で1（数え始め）。「—」は−で変えない
+      // 「—」から＋で step（数え始め）。「—」は−で変えない
       const id = b.dataset.inc || b.dataset.dec;
+      const step = Number(b.dataset.step) || 1;
       const cur = Number.isFinite(s.counts[id]) ? s.counts[id] : null;
       if (b.dataset.dec && cur == null) return;
-      s.counts[id] = Math.max(0, (cur ?? 0) + (b.dataset.inc ? 1 : -1));
+      s.counts[id] = Math.max(0, (cur ?? 0) + (b.dataset.inc ? step : -step));
       countFrom(id);
       save();
       update();

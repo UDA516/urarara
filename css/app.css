@@ -254,6 +254,16 @@ body.locked #bar, body.locked main, body.locked #tabs { display: none; }
 .c-rate { text-align: right; font-size: 12px; font-weight: 700; color: var(--rate); }
 /* A タイプの G数の欄（その組の小役の分母） */
 .c-games { margin: 6px 0; }
+/* 小さな G数入力（±1 / ±10 のステッパー。2段構成にして 360px 端末でもボタン幅とラベルを確保する） */
+.c-stepper { padding: 6px 0 8px; border-bottom: 1px solid var(--border); }
+.c-stepper:last-child { border-bottom: 0; }
+.c-stepper .c-name { margin-bottom: 6px; }
+.c-step-row { display: grid; grid-template-columns: repeat(2, 1fr) 1.35fr repeat(2, 1fr); gap: 6px; align-items: center; max-width: 360px; }
+.c-step-row .c-btn { height: 42px; border-radius: 10px; }
+.c-step-row .c-btn.c-step { font-size: 14px; font-weight: 700; }
+.c-step-row .c-btn.c-step.minus { background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text-dim); }
+.c-step-row .c-btn.c-step.plus { background: var(--accent-soft); border: 1px solid var(--accent-strong); color: var(--accent); }
+.c-step-row .c-val { height: 42px; }
 /* 後から内訳が分かる組のまとめた行（数える欄ではなく 合算 − 分かった種別）と、種別が全部分かって種別の和になった合算 */
 .c-sum .c-name { color: var(--text-dim); }
 .c-sum .c-val, .counter.fixed .c-val { display: flex; align-items: center; justify-content: center; background: transparent; border-style: dashed; }
